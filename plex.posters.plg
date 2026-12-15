@@ -2,16 +2,20 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "plex.posters">
 <!ENTITY author    "f3bandit">
-<!ENTITY version   "2026.12.15">
+<!ENTITY version   "2026.12.15a">
 <!ENTITY github    "f3bandit/unraid-plex-posters">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/&github;/main/plex.posters.plg">
 <!ENTITY pkgURL    "https://github.com/&github;/releases/download/&version;/&name;-&version;.txz">
-<!ENTITY pkgSHA    "daffda53e3a0f97b3e4ce55800e0336084872f1e04db0faf9503e66f188be1ac">
+<!ENTITY pkgSHA    "34f404ac51ad696258e4a0f528f2a141aa4674fc1aa16ea9444dcf08a21ced67">
 <!ENTITY pkg       "/boot/config/plugins/&name;">
 ]>
 <PLUGIN name="&name;" author="&author;" version="&version;" min="7.0.0" icon="picture-o" pluginURL="&pluginURL;" support="https://github.com/&github;/issues">
 
 <CHANGES>
+### 2026.12.15a
+- The schedule now starts right after installing (before, it only started after the next reboot or
+  settings change).
+
 ### 2026.12.15
 - First release: replaces wide, zoomed-in and banner posters in Plex movie libraries with an upright
   poster Plex already offers (TMDB as a fallback, with your own key), fixes wrong matches from file
@@ -35,7 +39,7 @@ echo "Plex Poster Fixer &version; installed. Settings: Settings, Utilities, Plex
 
 <FILE Run="/bin/bash" Method="remove">
 <INLINE>
-rm -f &pkg;/&name;.cron; /usr/local/sbin/update_cron
+rm -f &pkg;/&name;.cron /boot/config/plugins/dynamix/&name;.cron; /usr/local/sbin/update_cron
 removepkg &name;-&version; 2>/dev/null
 rm -rf /usr/local/emhttp/plugins/&name;
 rm -f &pkg;/&name;-*.txz
