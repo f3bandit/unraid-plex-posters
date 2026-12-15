@@ -1,0 +1,142 @@
+Menu="Utilities"
+Title="Plex Poster Fixer"
+Icon="picture-o"
+Tag="picture-o"
+---
+<?php
+/* Plex Poster Fixer: settings page.
+ * Copyright (C) 2026 f3bandit. MIT License. */
+$pp = parse_ini_file('/usr/local/emhttp/plugins/plex.posters/default.cfg');
+if (is_file('/boot/config/plugins/plex.posters/plex.posters.cfg'))
+  $pp = array_merge($pp, parse_ini_file('/boot/config/plugins/plex.posters/plex.posters.cfg'));
+$h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
+?>
+<style>
+.pp-item{margin:0 0 18px;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:4px}
+.pp-head{margin-bottom:8px}
+.pp-cards{display:flex;flex-wrap:wrap;gap:10px}
+.pp-card{width:130px;cursor:pointer;border:2px solid transparent;border-radius:4px;padding:4px;text-align:center;font-size:12px;background:rgba(128,128,128,.08)}
+.pp-card:hover{border-color:#e68a00}
+.pp-card img,.pp-card .pp-noimg{width:120px;height:180px;object-fit:cover;display:block;margin:0 auto 4px;background:rgba(128,128,128,.25)}
+.pp-card .pp-noimg{line-height:180px;opacity:.6}
+.pp-tools{margin-top:8px}
+.pp-tools input{width:220px;margin-right:6px}.pp-tools input.pp-year{width:70px}
+#pp-out{white-space:pre-wrap;max-height:360px;overflow:auto;font-family:monospace;font-size:12px;padding:6px;border:1px solid rgba(128,128,128,.3)}
+</style>
+
+<form markdown="1" name="plex_posters" method="POST" action="/update.php" target="progressFrame">
+<input type="hidden" name="#file" value="plex.posters/plex.posters.cfg">
+<input type="hidden" name="#command" value="/usr/local/emhttp/plugins/plex.posters/scripts/apply.sh">
+
+_(Plex address)_:
+: <input type="text" name="PLEX_URL" value="<?=$h($pp['PLEX_URL'])?>" style="width:320px">
+
+<blockquote class="inline_help">The address of Plex Media Server as seen from Unraid, usually http://127.0.0.1:32400.</blockquote>
+
+_(Plex Preferences.xml)_:
+: <input type="text" name="PLEX_PREFS" value="<?=$h($pp['PLEX_PREFS'])?>" style="width:520px">
+
+<blockquote class="inline_help">Where the Plex container keeps Preferences.xml; the Plex sign-in token is read from it. Leave the token below empty to use it.</blockquote>
+
+_(Plex token)_:
+: <input type="password" name="PLEX_TOKEN" value="<?=$h($pp['PLEX_TOKEN'])?>" style="width:320px" autocomplete="off">
+
+_(Plex container)_:
+: <input type="text" name="PLEX_CONTAINER" value="<?=$h($pp['PLEX_CONTAINER'])?>" style="width:160px">
+
+<blockquote class="inline_help">The name of the Plex Docker container. The title and year tagged inside each movie file are read with Plex's own tools in it, to find the right film. Leave empty to use file names only.</blockquote>
+
+_(Libraries)_:
+: <input type="text" name="LIBRARIES" value="<?=$h($pp['LIBRARIES'])?>" style="width:120px" placeholder="all">
+
+<blockquote class="inline_help">Library numbers to check, separated by commas (for example 1,4). Empty checks every movie library.</blockquote>
+
+_(Fix wide and zoomed posters)_:
+: <select name="FIX_POSTERS">
+  <?=mk_option($pp['FIX_POSTERS'], 'yes', _('Yes'))?>
+  <?=mk_option($pp['FIX_POSTERS'], 'no', _('No'))?>
+  </select>
+
+_(Fix wrong matches from file names)_:
+: <select name="FIX_MATCHES">
+  <?=mk_option($pp['FIX_MATCHES'], 'yes', _('Yes'))?>
+  <?=mk_option($pp['FIX_MATCHES'], 'no', _('No'))?>
+  </select>
+
+<blockquote class="inline_help">Only re-matches when Plex's own search has exactly one film with the file's exact title. Anything less certain is listed below for you to pick.</blockquote>
+
+_(TMDB API key)_:
+: <input type="password" name="TMDB_KEY" value="<?=$h($pp['TMDB_KEY'])?>" style="width:320px" autocomplete="off">
+
+<blockquote class="inline_help">Optional. Used only when Plex offers no upright poster for a movie: the best-rated poster in the film's original language is taken from TMDB. A free key comes from themoviedb.org, Settings, API.</blockquote>
+
+_(Check for new movies)_:
+: <select name="SCHEDULE">
+  <?=mk_option($pp['SCHEDULE'], '15', _('Every 15 minutes'))?>
+  <?=mk_option($pp['SCHEDULE'], '30', _('Every 30 minutes'))?>
+  <?=mk_option($pp['SCHEDULE'], '60', _('Every hour'))?>
+  <?=mk_option($pp['SCHEDULE'], '1440', _('Once a day'))?>
+  <?=mk_option($pp['SCHEDULE'], '0', _('Never (run by hand)'))?>
+  </select>
+
+<blockquote class="inline_help">Only new and changed movies are checked on the schedule; every movie is checked again once a week.</blockquote>
+
+&nbsp;
+: <input type="submit" value="_(Apply)_"><input type="button" value="_(Done)_" onclick="done()">
+</form>
+
+<div markdown="1">
+### _(Run)_
+
+&nbsp;
+: <button type="button" onclick="ppDo('dry')">_(Dry run (change nothing))_</button><button type="button" onclick="ppDo('run')">_(Run now)_</button><button type="button" onclick="ppDo('full')">_(Check every movie now)_</button> <span id="pp-state"></span>
+</div>
+
+<div id="pp-out"></div>
+
+### _(Needs a decision)_
+<p id="pp-none" style="display:none">_(Nothing to review.)_</p>
+<div id="pp-review"></div>
+
+<script>
+function ppPost(d, cb){ d.csrf_token = csrf_token; $.post('/plugins/plex.posters/include/action.php', d, cb, 'json'); }
+function ppDo(what){ ppPost({do: what}, function(){ setTimeout(ppStatus, 800); }); }
+function ppEsc(s){ return $('<div>').text(s == null ? '' : s).html(); }
+function ppCards(rk, list){
+  if (!list || !list.length) return '<i>_(No films found.)_</i>';
+  return $.map(list, function(c){
+    var img = c.thumb ? '<img loading="lazy" src="' + ppEsc(c.thumb) + '">' : '<div class="pp-noimg">_(no poster)_</div>';
+    return '<div class="pp-card" title="' + ppEsc(c.summary) + '" onclick="ppMatch(' + rk + ',\'' + ppEsc(c.guid) + '\',this)">' + img +
+           '<b>' + ppEsc(c.name) + '</b>' + (c.year ? '<br>' + ppEsc(c.year) : '') + '</div>';
+  }).join('');
+}
+function ppStatus(){
+  ppPost({do: 'status'}, function(s){
+    $('#pp-state').text(s.running ? '_(running...)_' : (s.last ? '_(last run)_ ' + s.last : ''));
+    $('#pp-out').text(s.out || '');
+    var html = '', n = 0;
+    $.each(s.review || {}, function(rk, r){
+      n++;
+      html += '<div class="pp-item"><div class="pp-head"><b>' + ppEsc(r.file) + '</b> &mdash; _(Plex has it as)_ <i>' + ppEsc(r.title) +
+              '</i>. _(Click the right film)_:</div><div class="pp-cards" id="pp-c' + rk + '">' + ppCards(rk, r.candidates) + '</div>' +
+              '<div class="pp-tools"><input type="text" id="pp-t' + rk + '" value="' + ppEsc(r.clean) + '" placeholder="_(Title)_">' +
+              '<input type="text" class="pp-year" id="pp-y' + rk + '" value="' + ppEsc(r.year) + '" placeholder="_(Year)_">' +
+              '<button type="button" onclick="ppSearch(' + rk + ')">_(Search)_</button>' +
+              '<button type="button" onclick="ppKeep(' + rk + ')">_(Keep what Plex has)_</button></div></div>';
+    });
+    if (!$('#pp-review').find('input:focus').length) $('#pp-review').html(html);
+    $('#pp-none').toggle(!n);
+    if (s.running) setTimeout(ppStatus, 2000);
+  });
+}
+function ppSearch(rk){
+  $('#pp-c' + rk).html('<i>_(searching...)_</i>');
+  ppPost({do: 'search', rk: rk, title: $('#pp-t' + rk).val(), year: $('#pp-y' + rk).val()}, function(list){ $('#pp-c' + rk).html(ppCards(rk, list)); });
+}
+function ppMatch(rk, guid, el){
+  $(el).closest('.pp-cards').html('<i>_(matching...)_</i>');
+  ppPost({do: 'match', rk: rk, guid: guid}, function(r){ if (r.ok) ppDo('run'); else ppStatus(); });
+}
+function ppKeep(rk){ ppPost({do: 'keep', rk: rk}, function(){ ppDo('run'); }); }
+$(ppStatus);
+</script>
