@@ -86,13 +86,21 @@ function norm($s) {
   $s = str_replace('&', 'and', $s);
   return trim(preg_replace('/\s+/', ' ', preg_replace('/[^a-z0-9 ]/', ' ', $s)));
 }
-/* how far the file name and Plex's title agree: 2 = equal, or one starts the other ("Ever After" /
+/* how far the file name and Plex's title agree: 2 = equal, or one is the other plus a subtitle ("Ever After" /
  * "Ever After: A Cinderella Story"); 1 = they differ only by a leading article ("The Flash" / "Flash":
- * possibly a different film, so it goes on the review list); 0 = they do not agree */
+ * possibly a different film, so it goes on the review list); 0 = they do not agree. A subtitle only counts
+ * after ":", " - " or "(": "Wonder Woman" is not "Wonder Woman in Cheetah on the Prowl", and
+ * "Beetlejuice Beetlejuice" is not "Beetlejuice Beetlejuice Beetlejuice" */
+function subtitled($short, $long) {
+  $s = norm($short);
+  if ($s === '' || !preg_match_all('/\s*(?::|\s[-\x{2013}\x{2014}]\s|\()/u', $long, $m, PREG_OFFSET_CAPTURE)) return false;
+  foreach ($m[0] as [$sep, $at]) if (norm(substr($long, 0, $at)) === $s) return true;
+  return false;
+}
 function agreement($file, $plex) {
   $a = norm($file); $b = norm($plex);
   if ($a === '' || $a === $b) return 2;
-  if (strpos($b, $a . ' ') === 0 || strpos($a, $b . ' ') === 0) return 2;
+  if (subtitled($file, $plex) || subtitled($plex, $file)) return 2;
   return preg_replace('/^(the|a|an) /', '', $a) === preg_replace('/^(the|a|an) /', '', $b) ? 1 : 0;
 }
 
@@ -150,9 +158,16 @@ if ($cmd === 'keep' && isset($argv[2])) {
   file_put_contents($statef, json_encode($state)); logline("keeping the current match of {$argv[2]}"); exit(0);
 }
 if ($cmd === 'match' && isset($argv[2], $argv[3])) {
-  [$c] = plex('PUT', "/library/metadata/{$argv[2]}/match", ['guid' => $argv[3]]);
-  if ($c === 200) sleep(8);   // let Plex refresh it before the poster is checked
-  unset($state['review'][$argv[2]], $state['checked'][$argv[2]]);
+  // Plex wants the film's name (and year) with its guid: from the arguments, else from the review list's
+  // candidates, else the title Plex has now
+  $name = $argv[4] ?? ''; $year = $argv[5] ?? '';
+  if ($name === '') foreach (($state['review'][$argv[2]]['candidates'] ?? []) as $cc)
+    if (($cc['guid'] ?? '') === $argv[3]) { $name = $cc['name']; $year = $cc['year']; }
+  if ($name === '' && ($cur = plexxml("/library/metadata/{$argv[2]}"))) $name = html_entity_decode((string)$cur->Video['title'], ENT_QUOTES);
+  $q = ['guid' => $argv[3], 'name' => $name];
+  if ($year !== '') $q['year'] = $year;
+  [$c] = plex('PUT', "/library/metadata/{$argv[2]}/match", $q);
+  if ($c === 200) { sleep(8); unset($state['review'][$argv[2]], $state['checked'][$argv[2]]); }   // a pick Plex refused stays listed
   file_put_contents($statef, json_encode($state));
   logline("matched {$argv[2]} to {$argv[3]}: HTTP $c");
   exit($c === 200 ? 0 : 1);
@@ -164,8 +179,10 @@ if ($cmd === 'search' && isset($argv[2], $argv[3])) {   // another title (and ye
   foreach ($res ? $res->SearchResult : [] as $r) $out[] = cand($r);
   echo json_encode(array_slice($out, 0, 8)); exit(0);
 }
-if ($cmd !== 'run') { fwrite(STDERR, "usage: plexposters.php run [--dry] [--full] | match <ratingKey> <guid> | keep <ratingKey> | search <ratingKey> <title> [year]\n"); exit(2); }
+if ($cmd !== 'run') { fwrite(STDERR, "usage: plexposters.php run [--dry] [--full] | match <ratingKey> <guid> [name] [year] | keep <ratingKey> | search <ratingKey> <title> [year]\n"); exit(2); }
 
+require_once PLG . '/include/icon.php';
+plex_posters_icon();   // follows the Phosphor theme being turned on or off
 $lock = fopen('/tmp/plex.posters.lock', 'c');
 if (!flock($lock, LOCK_EX | LOCK_NB)) { logline('already running'); exit(0); }
 
@@ -197,6 +214,7 @@ foreach ($secs->Directory as $sec) {
       [$ft, $fy] = cleanName($file);
       // the file's own tags: their title when it fits the file name (it is usually the cleaner one, e.g.
       // "Dune" for "Dune_Part One"), and their year when the name has none
+      $nameYear = $fy;   // the year as read from the file name (may be part of the title)
       $tags = fileTags($file, (string)($v->Media->Part['size'] ?? ''));
       if ($tags['title'] !== '' && agreement($tags['title'], $ft) > 0) $ft = cleanName($tags['title'] . '.mkv')[0];
       if (!$fy && $tags['year'] !== '') $fy = $tags['year'];
@@ -215,16 +233,34 @@ foreach ($secs->Directory as $sec) {
           // a dated result with exactly the file's title (an undated one is usually an extra or a short)
           if ($c['year'] !== '' && norm($c['name']) === norm($ft) && (!$fy || $c['year'] === $fy)) $exact[] = $c;
         }
+        // the "year" in the file name may be part of the title ("Wonder Woman 1984"): if no film has the title
+        // in that year, look for the title with the number, and use that when exactly one film has it
+        if (!$exact && $nameYear && $nameYear === $fy) {
+          $t2 = "$ft $nameYear";
+          $res2 = plexxml("/library/metadata/$rk/matches", ['manual' => 1, 'title' => $t2, 'agent' => 'tv.plex.agents.movie', 'language' => 'en-US']);
+          $exact2 = []; $cands2 = [];
+          foreach ($res2 ? $res2->SearchResult : [] as $r) {
+            $c = cand($r); $cands2[] = $c;
+            if ($c['year'] !== '' && norm($c['name']) === norm($t2)) $exact2[] = $c;
+          }
+          if (count($exact2) === 1) {
+            $ft = $t2; $exact = $exact2; $cands = array_merge($cands2, $cands); $yearOff = false;
+            $agree = strpos($guid, 'local://') === 0 ? 0 : agreement($ft, $title);
+            $listed = in_array($guid, array_column($cands2, 'guid'), true);
+          }
+        }
         // unmatched: re-match to the one dated exact title, if there is exactly one
         // title does not agree: keep it if Plex's search lists the current match, else as above
         // differs only by "The"/"A": never automatic (could be another film of that name); keep it only
         //   when Plex's search for the file's title lists the current match
+        if (count($exact) > 1 && $tags['title'] !== '') {
+          $same = array_values(array_filter($exact, fn($c) => mb_strtolower(trim($c['name'])) === mb_strtolower(trim($tags['title']))));
+          if (count($same) === 1) $exact = $same;
+        }
         $current = strpos($guid, 'local://') !== 0;
         $exactIsCurrent = $exact && in_array($guid, array_column($exact, 'guid'), true);
         $auto = count($exact) === 1 && $exact[0]['guid'] !== $guid;
-        if (!$yearOff && (($agree === 0 && $current && $listed) || ($agree === 1 && ($exactIsCurrent || $listed)))) {
-          unset($state['review'][$rk]);            // Plex's own search confirms the current match
-        } elseif (($agree === 0 || $yearOff) && $auto) {
+        if (($agree === 0 || $yearOff) && $auto) {   // exactly one film has the file's title (and year): it wins
           $e = $exact[0];
           if (!$dry) { [$c] = plex('PUT', "/library/metadata/$rk/match", ['guid' => $e['guid'], 'name' => $e['name'], 'year' => $e['year']]);
                        if ($c !== 200) { $report['errors'][] = "$title: re-match HTTP $c"; continue; } }
@@ -234,8 +270,10 @@ foreach ($secs->Directory as $sec) {
           if ($dry) continue;
           sleep(8);   // Plex refreshes the movie in the background: give it time, then check the new poster
           $vv = plexxml("/library/metadata/$rk"); if ($vv) { $v = $vv->Video; $title = (string)$v['title']; }
-        } elseif ($agree === 2) {
-          unset($state['review'][$rk]);            // the title fits and no single film has that title and year:
+        } elseif (!$yearOff && (($agree === 0 && $current && $listed) || ($agree === 1 && ($exactIsCurrent || $listed)))) {
+          unset($state['review'][$rk]);            // Plex's own search confirms the current match
+        } elseif ($agree === 2 && (!$exact || $exactIsCurrent)) {   // fits, and is the film with that title (or none has it)
+          unset($state['review'][$rk]);            // the title fits and no film has that title and year:
                                                    // the year in the file is likely a disc date, keep the match
         } else {
           $state['review'][$rk] = ['title' => $title, 'file' => basename($file), 'clean' => $ft, 'year' => (string)$fy,

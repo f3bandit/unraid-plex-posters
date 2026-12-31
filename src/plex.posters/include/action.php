@@ -13,7 +13,8 @@ switch ($_POST['do'] ?? '') {
     echo json_encode(['ok' => true]); break;
   case 'match':
     if ($rk === '' || !preg_match('#^[a-z]+://[A-Za-z0-9._/-]+$#', $guid)) { echo json_encode(['ok' => false]); break; }
-    exec("$php match $rk " . escapeshellarg($guid) . ' 2>&1', $o, $rc);
+    $name = trim((string)($_POST['name'] ?? '')); $year = preg_replace('/[^0-9]/', '', $_POST['year'] ?? '');
+    exec("$php match $rk " . escapeshellarg($guid) . ' ' . escapeshellarg($name) . ' ' . escapeshellarg($year) . ' 2>&1', $o, $rc);
     echo json_encode(['ok' => $rc === 0, 'out' => implode("\n", $o)]); break;
   case 'keep':
     if ($rk === '') { echo json_encode(['ok' => false]); break; }

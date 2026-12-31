@@ -1,9 +1,10 @@
 Menu="Utilities"
 Title="Plex Poster Fixer"
-Icon="picture-o"
-Tag="picture-o"
+Icon="plex.posters.png"
 ---
 <?php
+require_once '/usr/local/emhttp/plugins/plex.posters/include/icon.php';
+plex_posters_icon();
 /* Plex Poster Fixer: settings page.
  * Copyright (C) 2026 f3bandit. MIT License. */
 $pp = parse_ini_file('/usr/local/emhttp/plugins/plex.posters/default.cfg');
@@ -106,7 +107,7 @@ function ppCards(rk, list){
   if (!list || !list.length) return '<i>_(No films found.)_</i>';
   return $.map(list, function(c){
     var img = c.thumb ? '<img loading="lazy" src="' + ppEsc(c.thumb) + '">' : '<div class="pp-noimg">_(no poster)_</div>';
-    return '<div class="pp-card" title="' + ppEsc(c.summary) + '" onclick="ppMatch(' + rk + ',\'' + ppEsc(c.guid) + '\',this)">' + img +
+    return '<div class="pp-card" title="' + ppEsc(c.summary) + '" data-name="' + ppEsc(c.name) + '" data-year="' + ppEsc(c.year || '') + '" onclick="ppMatch(' + rk + ',\'' + ppEsc(c.guid) + '\',this)">' + img +
            '<b>' + ppEsc(c.name) + '</b>' + (c.year ? '<br>' + ppEsc(c.year) : '') + '</div>';
   }).join('');
 }
@@ -134,8 +135,9 @@ function ppSearch(rk){
   ppPost({do: 'search', rk: rk, title: $('#pp-t' + rk).val(), year: $('#pp-y' + rk).val()}, function(list){ $('#pp-c' + rk).html(ppCards(rk, list)); });
 }
 function ppMatch(rk, guid, el){
+  var name = $(el).attr('data-name') || '', year = $(el).attr('data-year') || '';
   $(el).closest('.pp-cards').html('<i>_(matching...)_</i>');
-  ppPost({do: 'match', rk: rk, guid: guid}, function(r){ if (r.ok) ppDo('run'); else ppStatus(); });
+  ppPost({do: 'match', rk: rk, guid: guid, name: name, year: year}, function(r){ if (r.ok) ppDo('run'); else ppStatus(); });
 }
 function ppKeep(rk){ ppPost({do: 'keep', rk: rk}, function(){ ppDo('run'); }); }
 $(ppStatus);

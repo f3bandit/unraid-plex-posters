@@ -18,3 +18,5 @@ esac
 # a full check of every movie once a week, so posters changed by hand in Plex are looked at too
 [ -f "$cron" ] && echo "47 4 * * 0 php $plg/scripts/plexposters.php run --full >/dev/null 2>&1" >> "$cron"
 /usr/local/sbin/update_cron
+# the icon matches the Phosphor theme's icons when that theme is on
+php "$plg/include/icon.php"

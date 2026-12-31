@@ -2,16 +2,24 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "plex.posters">
 <!ENTITY author    "f3bandit">
-<!ENTITY version   "2026.12.15a">
+<!ENTITY version   "2026.12.30">
 <!ENTITY github    "f3bandit/unraid-plex-posters">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/&github;/main/plex.posters.plg">
 <!ENTITY pkgURL    "https://github.com/&github;/releases/download/&version;/&name;-&version;.txz">
-<!ENTITY pkgSHA    "34f404ac51ad696258e4a0f528f2a141aa4674fc1aa16ea9444dcf08a21ced67">
+<!ENTITY pkgSHA    "017ef7fb6763e38c45dd607e4a1a02da1493a810863fc6c8eb2ab01e233a18d6">
 <!ENTITY pkg       "/boot/config/plugins/&name;">
 ]>
-<PLUGIN name="&name;" author="&author;" version="&version;" min="7.0.0" icon="picture-o" pluginURL="&pluginURL;" support="https://github.com/&github;/issues">
+<PLUGIN name="&name;" author="&author;" version="&version;" min="7.0.0" pluginURL="&pluginURL;" support="https://github.com/&github;/issues">
 
 <CHANGES>
+### 2026.12.30
+- Fixed: picking a film on the review list did nothing. Plex refused the match because the plugin did not send the film's name and year with it, and the movie then dropped off the list and came back on the next run. Picks now go through, and a pick Plex refuses stays on the list.
+- Fixed: a title that merely starts another title was taken as the same film ("Beetlejuice Beetlejuice" matched to "Beetlejuice Beetlejuice Beetlejuice", "Wonder Woman" to "Wonder Woman in Cheetah on the Prowl"). A longer title now only counts as the same film plus a subtitle after ":", " - " or "(".
+- Fixed: a year that is part of a film's title ("Wonder Woman 1984") was read as the release year. When no film has the title in that year, the title with the number in it is looked up too.
+- When the titles disagree and exactly one film has the file's title (and year), that film is matched even if Plex's search also lists the current one.
+- When several films share the file's title and year, the title tagged inside the file picks between them.
+- The plugin's icon follows the Phosphor theme when it is on.
+
 ### 2026.12.15a
 - The schedule now starts right after installing (before, it only started after the next reboot or
   settings change).
